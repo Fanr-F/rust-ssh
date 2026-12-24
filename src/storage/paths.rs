@@ -2,12 +2,15 @@ use std::path::PathBuf;
 
 /// Directory name shared with the original TypeScript client for seamless
 /// migration of `config.json`, `known_hosts.json` and keychain entries.
-pub const CONFIG_DIR_NAME: &str = ".ssh-cli";
+pub const CONFIG_DIR_NAME: &str = ".rust-ssh";
+/// Legacy data directory used by the original TypeScript client and earlier
+/// rust-ssh versions. Migrated once into [`CONFIG_DIR_NAME`].
+pub const LEGACY_CONFIG_DIR_NAME: &str = ".ssh-cli";
 pub const CONFIG_FILE_NAME: &str = "config.json";
 pub const KNOWN_HOSTS_FILE_NAME: &str = "known_hosts.json";
 pub const LOG_FILE_NAME: &str = "rust-ssh.log";
 
-/// Base data directory. Defaults to `~/.ssh-cli`.
+/// Base data directory. Defaults to `~/.rust-ssh`.
 /// `RUST_SSH_DATA_DIR` is an escape hatch for tests and portable setups.
 pub fn config_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("RUST_SSH_DATA_DIR") {
@@ -16,6 +19,11 @@ pub fn config_dir() -> PathBuf {
         }
     }
     home_dir().join(CONFIG_DIR_NAME)
+}
+
+/// Legacy data directory (`~/.ssh-cli`) read during one-time migration.
+pub fn legacy_config_dir() -> PathBuf {
+    home_dir().join(LEGACY_CONFIG_DIR_NAME)
 }
 
 pub fn home_dir() -> PathBuf {

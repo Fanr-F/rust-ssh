@@ -1,4 +1,4 @@
-//! Trust-on-first-use host key pinning in `~/.ssh-cli/known_hosts.json`.
+//! Trust-on-first-use host key pinning in `~/.rust-ssh/known_hosts.json`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

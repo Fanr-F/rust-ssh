@@ -28,6 +28,7 @@ fn readmes_document_usage_security_and_known_limitations() {
         "rust-ssh.exe",
         "--log-level",
         "RUST_SSH_LOG_IO",
+        "~/.rust-ssh",
         "~/.ssh-cli",
         "known_hosts.json",
         "Known limitations",
@@ -43,7 +44,13 @@ fn readmes_document_usage_security_and_known_limitations() {
         assert!(en.contains(needle), "README.md missing {needle}");
     }
     let zh = fs::read_to_string(format!("{root}/README.zh.md")).unwrap();
-    for needle in ["rust-ssh.exe", "已知限制", "~/.ssh-cli", "SFTP 命令说明"] {
+    for needle in [
+        "rust-ssh.exe",
+        "已知限制",
+        "~/.rust-ssh",
+        "~/.ssh-cli",
+        "SFTP 命令说明",
+    ] {
         assert!(zh.contains(needle), "README.zh.md missing {needle}");
     }
 }

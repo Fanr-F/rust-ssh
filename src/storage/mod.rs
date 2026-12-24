@@ -7,6 +7,7 @@
 pub mod config;
 pub mod connections;
 pub mod credentials;
+pub mod migration;
 pub mod paths;
 pub mod schema;
 

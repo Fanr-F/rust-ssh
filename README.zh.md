@@ -4,15 +4,15 @@
 `ssh-cli`。Windows 优先，Tokyo Night 主题，支持多标签终端、内置 VT 终端模拟、双栏 SFTP
 文件管理器、TOFU 主机密钥固定与系统密钥链凭据存储。
 
-`rust-ssh` 继续使用原有的 `~/.ssh-cli` 数据目录，旧版连接配置、`known_hosts.json` 和
-Windows 凭据管理器中的密码/口令可直接沿用。
+`rust-ssh` 的数据目录为 `~/.rust-ssh`。首次启动会自动从旧版 `~/.ssh-cli` 目录导入
+`config.json` 和 `known_hosts.json`；Windows 凭据管理器中的密码/口令可直接沿用。
 
 ## 功能
 
 - **连接管理**：侧边栏 + 模态表单（新增/编辑/删除确认），严格校验，秘密绝不落盘。
 - **SSH**：`russh`（纯 Rust），支持密码、私钥（ed25519 / ECDSA / RSA，加密私钥需口令）、
   默认密钥发现与 ssh-agent 回退；连接超时 10 秒，断开清理 5 秒。
-- **主机密钥**：TOFU 固定在 `~/.ssh-cli/known_hosts.json`（SHA-256 指纹，
+- **主机密钥**：TOFU 固定在 `~/.rust-ssh/known_hosts.json`（SHA-256 指纹，
   `host:port` / `[ipv6]:port`，文件损坏或密钥变化时拒绝连接，`lastSeen` 每小时最多刷新一次）。
 - **终端**：多标签 PTY（`SSH: user@host`），每个标签独立 VT 状态与 10,000 行回滚，256 色/
   真彩色，CJK 宽字符，bracketed paste，鼠标拖选自动复制，右键粘贴，备用屏
@@ -24,7 +24,7 @@ Windows 凭据管理器中的密码/口令可直接沿用。
   粘贴绑定（`Ctrl+C`/`Ctrl+V` 属于远端）。
 - **帮助 / 键位**：全部快捷键集中在 `src/keymap/bindings.rs`；F1 帮助弹窗由该表自动生成，
   可滚动、可拖动；下方快捷键章节由 `cargo run --bin gen-docs` 生成并由测试校验。
-- **日志**：仅写文件（绝不写 stdout/stderr），`~/.ssh-cli/rust-ssh.log`（0600 尽力而为），
+- **日志**：仅写文件（绝不写 stdout/stderr），`~/.rust-ssh/rust-ssh.log`（0600 尽力而为），
   超过 2 MiB 轮转保留 `.1`，可选 I/O 预览脱敏。
 - **终端恢复**：正常退出、错误与 panic 均恢复 raw mode、备用屏、鼠标捕获与光标。
 
@@ -49,7 +49,8 @@ cargo build --release
   日志中记录警告；未显式传参且存在 `DEBUG` 环境变量时默认 `debug`。
 - I/O 预览需同时满足 debug 级别与 `RUST_SSH_LOG_IO=1`（兼容旧版 `SSH_CLI_LOG_IO=1`）；
   预览会去 ANSI、替换不可打印字符、截断 500 字符并脱敏 password/token/Bearer/sshpass 等。
-- `RUST_SSH_DATA_DIR` 可覆盖 `~/.ssh-cli` 数据目录；`RUST_SSH_LOG_PATH` 可覆盖日志路径。
+- `RUST_SSH_DATA_DIR` 可覆盖 `~/.rust-ssh` 数据目录（也会禁用旧目录迁移）；
+  `RUST_SSH_LOG_PATH` 可覆盖日志路径。
 
 常用流程：按 `A`（或点击 **new**）新增连接，`Enter` 连接，`Alt+←/→` 在侧边栏与当前标签内容
 间切换焦点，`Ctrl+E` 为当前连接打开 SFTP 标签，`F1` 打开帮助，`Ctrl+Q` 退出。终端聚焦时
@@ -57,8 +58,10 @@ cargo build --release
 
 ### 数据兼容与安全
 
-- 配置：`~/.ssh-cli/config.json`，严格校验；JSON 损坏时 fail closed，绝不用空列表覆盖。
+- 配置：`~/.rust-ssh/config.json`，严格校验；JSON 损坏时 fail closed，绝不用空列表覆盖。
   写入采用原子替换（临时文件 + fsync + rename），不序列化任何秘密。
+- 迁移：启动时若 `~/.rust-ssh` 中缺少 `config.json` / `known_hosts.json`，自动从旧版
+  `~/.ssh-cli` 复制；不覆盖新目录中已存在的文件，旧目录保持原样。
 - 旧版明文 `password`/`passphrase` 在首次加载时迁移进密钥链，成功后原子重写去掉明文的配置；
   密钥链不可用时保持原文件不变，下次启动重试。
 - 凭据：`service = "ssh-cli"`，`name = "<connectionId>:password"` 或 `"<connectionId>:passphrase"`。
@@ -255,4 +258,5 @@ cargo build --release
    上传/下载/200 MB 取消无残留、关闭标签清理、symlink 目录进入。
 5. 异常：断网、SFTP 失败不创建标签、密钥链拒绝、只读配置目录、日志不可写；随后确认终端
    状态恢复及应以非零退出的场景。
-6. 迁移：用旧版 `~/.ssh-cli/config.json`（含明文秘密）、`known_hosts.json` 和旧凭据条目启动验证。
+6. 迁移：用旧版 `~/.ssh-cli/config.json`（含明文秘密）、`known_hosts.json` 和旧凭据条目启动验证，
+   确认数据自动导入 `~/.rust-ssh`。

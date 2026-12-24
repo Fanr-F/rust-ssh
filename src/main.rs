@@ -34,6 +34,7 @@ use rust_ssh::ssh::connection::{connect_sftp_client, spawn_terminal_session, Ssh
 use rust_ssh::ssh::known_hosts::KnownHostsStore;
 use rust_ssh::ssh::types::SshErrorKind;
 use rust_ssh::storage::connections::ConnectionStore;
+use rust_ssh::storage::migration::migrate_legacy_data_if_needed;
 use rust_ssh::storage::paths;
 use rust_ssh::types::ConnectionConfig;
 
@@ -521,6 +522,7 @@ async fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let parsed = resolve_log_level(cli.log_level.as_deref());
     init_logging(&parsed);
+    migrate_legacy_data_if_needed();
 
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

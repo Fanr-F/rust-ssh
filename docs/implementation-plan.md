@@ -354,11 +354,12 @@ cargo build --release
 ```text
 cargo fmt --all -- --check     通过
 cargo clippy --all-targets -- -D warnings   通过（0 warning）
-cargo test                     309 passed, 0 failed, 2 ignored（ignored 为真实 Credential Manager 测试）
+cargo test                     321 passed, 0 failed, 2 ignored（ignored 为真实 Credential Manager 测试）
 cargo test --test keyring_compat_test -- --ignored   2 passed（含 Bun.secrets 双向读写）
 cargo build --release          通过，产出 target/release/rust-ssh.exe（约 19.5 MB，仅依赖 Windows 系统 DLL）
 ConPTY 实机冒烟               通过：pywinpty 启动 release exe，确认渲染工具栏/Connections/Idle/Ready；
-                               F1 打开帮助并显示绑定表；任意键关闭；Ctrl+Q 后进程干净退出
+                               F1 打开帮助并显示绑定表；任意键关闭；Ctrl+Q 后进程干净退出；
+                               注入工具栏 new 按钮 SGR 鼠标点击可打开 New Connection 表单
 ```
 
 ### 5.3 实施过程中确认/调整的细节
@@ -381,6 +382,18 @@ ConPTY 实机冒烟               通过：pywinpty 启动 release exe，确认�
 - 生命周期：编辑保存后保持选中连接 id、删除后回退到相邻连接；后台 shell 关闭不影响活动终端；同一终端 tab 关闭两次只断开一次并渲染 Idle；未连接终端粘贴提示 `Not connected`。
 - SFTP 渲染：100 项目录下选中项保持可见且高亮。
 - （此前额外发现并修复的真实缺陷）SFTP 渲染曾把 `last_terminal_area` 设为整个内容区，导致 SFTP 鼠标点击被终端分支截获；现已修复并由 SFTP 双击/右键测试覆盖。
+
+后续补充（309 → 315）：
+
+- 数据目录迁移：默认目录改为 `~/.rust-ssh`，首次启动导入旧版 `config.json` / `known_hosts.json`（5 项测试）。
+- 鼠标 P0 修复：`App::handle_terminal_event` 接通 `Event::Mouse` / `Event::Paste` / `Event::Resize`（并记录输入 debug 日志）；原 23 处鼠标测试调用全部改为经 `AppEvent::Terminal(Event::Mouse(...))` 进入，新增 paste/resize 入口测试；release ConPTY 冒烟确认注入 SGR 工具栏点击可打开 New Connection 表单。
+
+鼠标 P1/P2 补齐（315 → 321）：
+
+- 表单：文本字段与 Password/Passphrase 支持鼠标拖选与选区替换；点击光标按 `rect.x+1`、横向滚动与 CJK 宽字符映射；右键粘贴仅作用于可编辑字段；Auth 行整行点击切换。
+- 侧边栏/SFTP：两侧列表支持滚轮滚动且不改变选中项，选择变化/resize 时保持选中可见；SFTP 命令模式下整个 SFTP tab（含命令行/路径行）右键粘贴。
+- 终端/分隔线：未连接终端右键提示 `Not connected`、左键不建立选区；分隔线拖动改为相对起始列/起始宽度计算；双击计时器在非目标点击时清空。
+- 回归测试新增 6 项（`app_key_routing_test.rs` 30 项），覆盖表单拖选/CJK/横向滚动、Password 拖选、Auth 行与右键范围、侧边栏/SFTP 滚轮、SFTP 命令行右键、未连接终端；全量 321 passed, 2 ignored。剩余 P2-5 低优先级边角与远端鼠标转发限制见 `docs/mouse-audit.md`。
 
 仍有意不移植/不适用：
 

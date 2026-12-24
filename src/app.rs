@@ -26,7 +26,7 @@ use crate::keymap::{
     find_binding, normalize_key, raw_key_from_crossterm, scopes_for_context, ActionId, FocusZone,
     KeyContext, Lang, NormalizedKey, RawKey, Scope, TabKind as KeyTabKind,
 };
-use crate::logging::log_warn;
+use crate::logging::{log_debug, log_warn};
 use crate::sftp::client::SftpClient;
 use crate::sftp::file_list::format_size;
 use crate::sftp::tab::{
@@ -230,6 +230,7 @@ pub struct App {
     sidebar_rect: Rect,
     divider_rect: Rect,
     last_terminal_area: Rect,
+    sftp_tab_area: Rect,
     sftp_local_area: Rect,
     sftp_remote_area: Rect,
     toolbar_hits: Vec<ToolbarHit>,
@@ -239,10 +240,11 @@ pub struct App {
     help_rect: Rect,
     // Mouse interaction state.
     last_click: Option<(ClickTarget, Instant)>,
-    divider_drag: bool,
+    divider_drag: Option<(u16, u16)>,
     terminal_drag: Option<(Selection, Selection)>,
     help_drag: Option<(u16, u16)>,
     form_eye_held: bool,
+    form_mouse_drag: Option<(FormFocus, usize)>,
     // Transfer speed sampling.
     progress_sample: Option<(Instant, u64)>,
 }
@@ -297,6 +299,7 @@ impl App {
             sidebar_rect: Rect::default(),
             divider_rect: Rect::default(),
             last_terminal_area: Rect::default(),
+            sftp_tab_area: Rect::default(),
             sftp_local_area: Rect::default(),
             sftp_remote_area: Rect::default(),
             toolbar_hits: Vec::new(),
@@ -305,10 +308,11 @@ impl App {
             confirm_hits: ConfirmHitAreas::default(),
             help_rect: Rect::default(),
             last_click: None,
-            divider_drag: false,
+            divider_drag: None,
             terminal_drag: None,
             help_drag: None,
             form_eye_held: false,
+            form_mouse_drag: None,
             progress_sample: None,
         }
     }
@@ -383,6 +387,10 @@ impl App {
 
     pub fn sidebar_width(&self) -> u16 {
         self.sidebar_width
+    }
+
+    pub fn sidebar_scroll_offset(&self) -> usize {
+        self.sidebar_scroll
     }
 
     pub fn idle_error_mut(&mut self) -> &mut Option<String> {
@@ -640,6 +648,25 @@ impl App {
     // Sidebar actions
     // ------------------------------------------------------------------
 
+    fn sidebar_area(&self) -> Rect {
+        Rect::new(
+            0,
+            0,
+            self.sidebar_width,
+            self.viewport.1.saturating_sub(2).max(2),
+        )
+    }
+
+    fn ensure_sidebar_selection_visible(&mut self) {
+        let area = self.sidebar_area();
+        crate::ui::sidebar::ensure_item_visible(
+            area,
+            self.selected_connection,
+            self.connections.len(),
+            &mut self.sidebar_scroll,
+        );
+    }
+
     fn select_connection_delta(&mut self, delta: i64) {
         if self.connections.is_empty() {
             return;
@@ -647,6 +674,7 @@ impl App {
         let last = self.connections.len().saturating_sub(1) as i64;
         let next = (self.selected_connection as i64 + delta).clamp(0, last) as usize;
         self.selected_connection = next;
+        self.ensure_sidebar_selection_visible();
     }
 
     fn edit_selected(&mut self) {
@@ -753,6 +781,7 @@ impl App {
             if self.selected_connection >= self.connections.len() {
                 self.selected_connection = self.connections.len().saturating_sub(1);
             }
+            self.ensure_sidebar_selection_visible();
         }
         self.set_status(StatusMessage::success(format!("Deleted: {name}")));
         true
@@ -776,6 +805,7 @@ impl App {
         } else {
             self.selected_connection = previous_index.min(self.connections.len().saturating_sub(1));
         }
+        self.ensure_sidebar_selection_visible();
         Ok(())
     }
 
@@ -1094,11 +1124,15 @@ impl App {
             let _ = hydrated;
             self.form = Some(FormModal::new(None));
         }
+        self.form_mouse_drag = None;
+        self.last_click = None;
     }
 
     fn close_form(&mut self) {
         self.form = None;
         self.form_eye_held = false;
+        self.form_mouse_drag = None;
+        self.last_click = None;
         if self.confirm.is_none() {
             self.focus = FocusZone::Sidebar;
         }
@@ -1240,9 +1274,11 @@ impl App {
             self.connections.push(config.clone());
             self.selected_connection = self.connections.len().saturating_sub(1);
         }
+        self.ensure_sidebar_selection_visible();
         let name = config.name.clone();
         self.form = None;
         self.form_eye_held = false;
+        self.form_mouse_drag = None;
         self.focus = FocusZone::Sidebar;
         self.set_status(StatusMessage::success(format!("Saved: {name}")));
     }
@@ -1560,11 +1596,7 @@ impl App {
             AppEvent::Tick => {
                 self.tick(Instant::now());
             }
-            AppEvent::Terminal(event) => {
-                if let crossterm::event::Event::Key(key) = event {
-                    self.handle_key_event(&key);
-                }
-            }
+            AppEvent::Terminal(event) => self.handle_terminal_event(event),
             AppEvent::Ssh { tab_id, event } => self.handle_ssh_event(&tab_id, event),
             AppEvent::SshHandleReady { tab_id, handle } => {
                 if let Some(tab) = self.tabs.get_mut(&tab_id).and_then(Tab::as_terminal_mut) {
@@ -1919,6 +1951,35 @@ impl App {
         is_double
     }
 
+    fn handle_terminal_event(&mut self, event: crossterm::event::Event) {
+        use crossterm::event::Event;
+        match event {
+            Event::Key(key) => self.handle_key_event(&key),
+            Event::Mouse(mouse) => {
+                log_debug(
+                    "input",
+                    &format!(
+                        "mouse {:?} at ({}, {})",
+                        mouse.kind, mouse.column, mouse.row
+                    ),
+                );
+                self.handle_mouse(mouse);
+            }
+            Event::Paste(text) => {
+                log_debug(
+                    "input",
+                    &format!("bracketed paste ({} chars)", text.chars().count()),
+                );
+                self.handle_paste(&text);
+            }
+            Event::Resize(cols, rows) => {
+                log_debug("input", &format!("resize {cols}x{rows}"));
+                self.on_resize(cols, rows);
+            }
+            Event::FocusGained | Event::FocusLost => {}
+        }
+    }
+
     pub fn handle_mouse(&mut self, event: MouseEvent) {
         let col = event.column;
         let row = event.row;
@@ -1985,13 +2046,33 @@ impl App {
         match event.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let up = matches!(event.kind, MouseEventKind::ScrollUp);
-                if self.last_terminal_area.contains((col, row).into()) {
+                let pos: ratatui::layout::Position = (col, row).into();
+                if self.last_terminal_area.contains(pos) {
                     if let Some(tab) = self.tabs.active_mut().and_then(Tab::as_terminal_mut) {
                         if up {
                             tab.term.scroll_up(3);
                         } else {
                             tab.term.scroll_down(3);
                         }
+                    }
+                } else if self.sidebar_rect.contains(pos) {
+                    let delta = if up { -1 } else { 1 };
+                    crate::ui::sidebar::scroll_by(
+                        self.sidebar_rect,
+                        self.connections.len(),
+                        delta,
+                        &mut self.sidebar_scroll,
+                    );
+                } else if self.sftp_local_area.contains(pos) || self.sftp_remote_area.contains(pos)
+                {
+                    let side = if self.sftp_local_area.contains(pos) {
+                        PanelSide::Local
+                    } else {
+                        PanelSide::Remote
+                    };
+                    let delta = if up { -3 } else { 3 };
+                    if let Some(tab) = self.tabs.active_mut().and_then(Tab::as_sftp_mut) {
+                        tab.state.panel_mut(side).scroll_by(delta);
                     }
                 }
             }
@@ -2009,6 +2090,7 @@ impl App {
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let pos: ratatui::layout::Position = (col, row).into();
+                self.form_mouse_drag = None;
                 if !self.form_hits.popup.contains(pos) {
                     return;
                 }
@@ -2016,18 +2098,6 @@ impl App {
                     self.form_eye_held = true;
                     if let Some(form) = self.form.as_mut() {
                         form.set_reveal_password(true);
-                    }
-                    return;
-                }
-                if self.form_hits.auth_key.contains(pos) {
-                    if let Some(form) = self.form.as_mut() {
-                        form.set_auth_type(crate::types::AuthType::Key);
-                    }
-                    return;
-                }
-                if self.form_hits.auth_password.contains(pos) {
-                    if let Some(form) = self.form.as_mut() {
-                        form.set_auth_type(crate::types::AuthType::Password);
                     }
                     return;
                 }
@@ -2054,13 +2124,53 @@ impl App {
                     .find(|(_, rect)| rect.contains(pos))
                     .map(|(field, rect)| (*field, *rect));
                 if let Some((field, rect)) = field_hit {
-                    let offset = usize::from(col.saturating_sub(rect.x));
+                    if field == FormFocus::Auth {
+                        if let Some(form) = self.form.as_mut() {
+                            form.toggle_auth_type();
+                        }
+                        return;
+                    }
+                    let offset = self
+                        .form
+                        .as_ref()
+                        .and_then(|form| form.text_offset_at_column(field, rect, col));
+                    if let Some(offset) = offset {
+                        if let Some(form) = self.form.as_mut() {
+                            form.focus_field_mouse(field, Some(offset));
+                        }
+                        self.form_mouse_drag = Some((field, offset));
+                    }
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                let Some((field, anchor)) = self.form_mouse_drag else {
+                    return;
+                };
+                let Some(rect) = self
+                    .form_hits
+                    .fields
+                    .iter()
+                    .find(|(hit, _)| *hit == field)
+                    .map(|(_, rect)| *rect)
+                else {
+                    return;
+                };
+                let offset = self
+                    .form
+                    .as_ref()
+                    .and_then(|form| form.text_offset_at_column(field, rect, col));
+                if let Some(offset) = offset {
                     if let Some(form) = self.form.as_mut() {
-                        form.focus_field_mouse(field, Some(offset));
+                        form.select_text_mouse(field, anchor, offset);
                     }
                 }
             }
             MouseEventKind::Up(_) => {
+                if let Some((field, _)) = self.form_mouse_drag.take() {
+                    if let Some(form) = self.form.as_mut() {
+                        form.finish_mouse_selection(field);
+                    }
+                }
                 if self.form_eye_held {
                     self.form_eye_held = false;
                     if let Some(form) = self.form.as_mut() {
@@ -2077,13 +2187,17 @@ impl App {
                     .form_hits
                     .fields
                     .iter()
-                    .find(|(_, rect)| rect.contains(pos))
+                    .find(|(field, rect)| field.is_editable_input() && rect.contains(pos))
                     .map(|(field, rect)| (*field, *rect));
-                if let Some((field, rect)) = field_hit {
-                    let offset = usize::from(col.saturating_sub(rect.x));
-                    if let Some(form) = self.form.as_mut() {
-                        form.focus_field_mouse(field, Some(offset));
-                    }
+                let Some((field, rect)) = field_hit else {
+                    return;
+                };
+                let offset = self
+                    .form
+                    .as_ref()
+                    .and_then(|form| form.text_offset_at_column(field, rect, col));
+                if let Some(form) = self.form.as_mut() {
+                    form.focus_field_mouse(field, offset);
                 }
                 let (text, status) = handle_read_outcome(self.clipboard.read());
                 if let Some(status) = status {
@@ -2108,12 +2222,14 @@ impl App {
             .find(|hit| hit.rect.contains(pos))
             .copied()
         {
+            self.last_click = None;
             self.handle_toolbar_action(hit.action);
             return;
         }
         // Divider.
         if self.divider_rect.contains(pos) {
-            self.divider_drag = true;
+            self.last_click = None;
+            self.divider_drag = Some((col, self.sidebar_width));
             return;
         }
         // Sidebar.
@@ -2124,16 +2240,22 @@ impl App {
                 self.sidebar_rect.width.saturating_sub(2),
                 self.sidebar_rect.height.saturating_sub(2),
             );
+            let mut hit_item = false;
             if inner.contains(pos) && !self.connections.is_empty() {
                 let item_row = usize::from(row.saturating_sub(inner.y));
                 let index = self.sidebar_scroll + item_row / 2;
                 if index < self.connections.len() {
+                    hit_item = true;
                     self.selected_connection = index;
                     self.focus = FocusZone::Sidebar;
+                    self.ensure_sidebar_selection_visible();
                     if self.is_double_click(ClickTarget::SidebarItem(index), now) {
                         self.connect_selected();
                     }
                 }
+            }
+            if !hit_item {
+                self.last_click = None;
             }
             return;
         }
@@ -2156,7 +2278,11 @@ impl App {
             let Some(tab) = self.tabs.active_mut().and_then(Tab::as_terminal_mut) else {
                 return;
             };
+            self.last_click = None;
             self.focus = FocusZone::Terminal;
+            if tab.state != SshConnectionState::Connected {
+                return;
+            }
             let col = (col.saturating_sub(self.last_terminal_area.x))
                 .min(tab.term.cols().saturating_sub(1));
             let row = (row.saturating_sub(self.last_terminal_area.y))
@@ -2177,6 +2303,7 @@ impl App {
                     .active()
                     .is_some_and(|tab| matches!(tab, Tab::Sftp(_)));
                 if !active_sftp {
+                    self.last_click = None;
                     return;
                 }
                 self.focus = FocusZone::Sftp;
@@ -2197,16 +2324,20 @@ impl App {
                     if self.is_double_click(ClickTarget::SftpItem(side, index), now) && is_dir {
                         self.handle_sftp_binding(ActionId::SftpEnter);
                     }
+                } else {
+                    self.last_click = None;
                 }
                 return;
             }
         }
+        self.last_click = None;
     }
 
     fn handle_left_drag(&mut self, col: u16, row: u16) {
-        if self.divider_drag {
-            let width = col.saturating_add(1);
-            let new_width = clamp_sidebar_width(width, self.viewport.0);
+        if let Some((start_col, start_width)) = self.divider_drag {
+            let delta = i32::from(col) - i32::from(start_col);
+            let requested = (i32::from(start_width) + delta).clamp(0, i32::from(u16::MAX)) as u16;
+            let new_width = clamp_sidebar_width(requested, self.viewport.0);
             if new_width != self.sidebar_width {
                 self.sidebar_width = new_width;
                 self.on_resize(self.viewport.0, self.viewport.1);
@@ -2230,8 +2361,7 @@ impl App {
     }
 
     fn handle_left_up(&mut self) {
-        if self.divider_drag {
-            self.divider_drag = false;
+        if self.divider_drag.take().is_some() {
             return;
         }
         if let Some(((anchor, last), _)) = self.terminal_drag.take() {
@@ -2257,17 +2387,22 @@ impl App {
     fn handle_right_down(&mut self, col: u16, row: u16) {
         let pos: ratatui::layout::Position = (col, row).into();
         if self.last_terminal_area.contains(pos) {
-            if let Some(tab) = self.tabs.active().and_then(Tab::as_terminal) {
-                if matches!(self.tabs.active(), Some(Tab::Terminal(_)))
-                    && tab.state == SshConnectionState::Connected
-                {
-                    self.focus = FocusZone::Terminal;
+            if matches!(self.tabs.active(), Some(Tab::Terminal(_))) {
+                self.focus = FocusZone::Terminal;
+                let connected = self
+                    .tabs
+                    .active()
+                    .and_then(Tab::as_terminal)
+                    .is_some_and(|tab| tab.state == SshConnectionState::Connected);
+                if connected {
                     self.paste_from_clipboard();
+                } else {
+                    self.set_status(StatusMessage::warning("Not connected"));
                 }
             }
             return;
         }
-        if self.sftp_local_area.contains(pos) || self.sftp_remote_area.contains(pos) {
+        if self.sftp_tab_area.contains(pos) {
             let can_paste = self
                 .tabs
                 .active()
@@ -2298,6 +2433,7 @@ impl App {
     pub fn on_resize(&mut self, cols: u16, rows: u16) {
         self.viewport = (cols, rows);
         self.sidebar_width = clamp_sidebar_width(self.sidebar_width, cols);
+        self.ensure_sidebar_selection_visible();
         let (term_cols, term_rows) = Self::terminal_grid_size(self.viewport, self.sidebar_width);
         for tab in self.tabs.tabs_mut() {
             if let Tab::Terminal(tab) = tab {
@@ -2406,6 +2542,7 @@ impl App {
         self.tab_hits = draw_tab_bar(tab_bar_area, buf, &items, self.tabs.active_id());
 
         let mut cursor: Option<(u16, u16)> = None;
+        self.sftp_tab_area = Rect::default();
         self.sftp_local_area = Rect::default();
         self.sftp_remote_area = Rect::default();
         self.last_terminal_area = Rect::default();
@@ -2436,6 +2573,7 @@ impl App {
                 Tab::Sftp(tab) => {
                     let focused = self.focus == FocusZone::Sftp && !modal_open;
                     let info = draw_sftp_view(content_area, buf, &mut tab.state, focused);
+                    self.sftp_tab_area = content_area;
                     self.sftp_local_area = info.local_inner;
                     self.sftp_remote_area = info.remote_inner;
                     // SFTP content is not a terminal: mouse/scroll handling

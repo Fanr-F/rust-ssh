@@ -97,6 +97,21 @@ impl PanelState {
         i64::from(self.viewport_height.saturating_sub(1).max(1))
     }
 
+    /// Clamp the viewport offset for the current item count and viewport.
+    pub fn clamp_scroll(&mut self) {
+        let height = usize::from(self.viewport_height.max(1));
+        let max_offset = self.items.len().saturating_sub(height);
+        self.scroll_offset = self.scroll_offset.min(max_offset);
+    }
+
+    /// Mouse-wheel scrolling: moves the viewport without changing selection.
+    pub fn scroll_by(&mut self, delta: i64) {
+        self.clamp_scroll();
+        let height = usize::from(self.viewport_height.max(1));
+        let max_offset = self.items.len().saturating_sub(height) as i64;
+        self.scroll_offset = (self.scroll_offset as i64 + delta).clamp(0, max_offset) as usize;
+    }
+
     pub fn ensure_visible(&mut self) {
         let height = usize::from(self.viewport_height.max(1));
         if self.selected_index < self.scroll_offset {
@@ -104,10 +119,7 @@ impl PanelState {
         } else if self.selected_index >= self.scroll_offset + height {
             self.scroll_offset = self.selected_index + 1 - height;
         }
-        let max_offset = self.items.len().saturating_sub(height);
-        if self.scroll_offset > max_offset {
-            self.scroll_offset = max_offset;
-        }
+        self.clamp_scroll();
     }
 }
 

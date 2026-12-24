@@ -18,7 +18,7 @@ use rust_ssh::ui::help_popup::{
     clamp_popup_position, clamp_popup_position_pixels, draw_help_popup, help_popup_rect, HelpState,
 };
 use rust_ssh::ui::sftp_view::draw_sftp_view;
-use rust_ssh::ui::sidebar::draw_sidebar;
+use rust_ssh::ui::sidebar::{draw_sidebar, ensure_item_visible};
 use rust_ssh::ui::status_bar::draw_status_bar;
 use rust_ssh::ui::tab_bar::{draw_tab_bar, TabBarItem};
 use rust_ssh::ui::terminal_panel::{
@@ -106,6 +106,7 @@ fn sidebar_scrolls_to_keep_selection_visible() {
     let area = Rect::new(0, 0, 30, 7); // inner height 5 -> 2 visible items
     let mut buf = Buffer::empty(area);
     let mut scroll = 0usize;
+    ensure_item_visible(area, 6, conns.len(), &mut scroll);
     draw_sidebar(area, &mut buf, &conns, 6, &live, false, &mut scroll);
     assert_eq!(scroll, 5);
     let text = buffer_text(&buf);
@@ -604,6 +605,7 @@ fn sftp_view_keeps_selected_item_visible_in_large_directory() {
         .map(|i| FileItem::file(format!("remote-file-{i:03}.txt"), i))
         .collect();
     state.remote.selected_index = 99;
+    state.remote.ensure_visible();
     let area = Rect::new(0, 0, 100, 20);
     let mut buf = Buffer::empty(area);
     let info = draw_sftp_view(area, &mut buf, &mut state, true);

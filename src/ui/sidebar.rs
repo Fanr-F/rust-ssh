@@ -13,8 +13,46 @@ use crate::types::ConnectionConfig;
 
 pub const ITEM_LINES: u16 = 2;
 
-/// Draw the sidebar. `scroll` is the first visible item index, adjusted so the
-/// selected connection stays inside the viewport.
+/// Number of connection entries that fit in the sidebar's inner area.
+pub fn visible_items(area: Rect) -> usize {
+    usize::from((area.height.saturating_sub(2) / ITEM_LINES).max(1))
+}
+
+/// Maximum first-visible item index for `len` connections in `area`.
+pub fn max_scroll(area: Rect, len: usize) -> usize {
+    len.saturating_sub(visible_items(area))
+}
+
+/// Keep the viewport offset inside `0..=max_scroll`.
+pub fn clamp_scroll(area: Rect, len: usize, scroll: &mut usize) {
+    *scroll = (*scroll).min(max_scroll(area, len));
+}
+
+/// Adjust the viewport offset without changing the selection.
+pub fn scroll_by(area: Rect, len: usize, delta: i64, scroll: &mut usize) {
+    let max = max_scroll(area, len) as i64;
+    *scroll = ((*scroll as i64 + delta).clamp(0, max)) as usize;
+}
+
+/// Scroll just enough to make `selected` visible. Called when selection
+/// changes, not on every render, so wheel scrolling can move independently.
+pub fn ensure_item_visible(area: Rect, selected: usize, len: usize, scroll: &mut usize) {
+    if len == 0 {
+        *scroll = 0;
+        return;
+    }
+    let visible_count = visible_items(area);
+    let selected = selected.min(len - 1);
+    if selected < *scroll {
+        *scroll = selected;
+    } else if selected >= *scroll + visible_count {
+        *scroll = selected + 1 - visible_count;
+    }
+    clamp_scroll(area, len, scroll);
+}
+
+/// Draw the sidebar. `scroll` is the first visible item index; callers adjust
+/// it when selection changes or on mouse wheel scrolling.
 pub fn draw_sidebar(
     area: Rect,
     buf: &mut Buffer,
@@ -64,17 +102,8 @@ pub fn draw_sidebar(
         return;
     }
 
-    let visible_count = usize::from((inner.height / ITEM_LINES).max(1));
-    let selected = selected.min(connections.len().saturating_sub(1));
-    if selected < *scroll {
-        *scroll = selected;
-    } else if selected >= *scroll + visible_count {
-        *scroll = selected + 1 - visible_count;
-    }
-    let max_scroll = connections.len().saturating_sub(visible_count);
-    if *scroll > max_scroll {
-        *scroll = max_scroll;
-    }
+    clamp_scroll(area, connections.len(), scroll);
+    let visible_count = visible_items(area);
 
     for (row_offset, (index, connection)) in connections
         .iter()

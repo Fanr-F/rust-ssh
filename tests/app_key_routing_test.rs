@@ -40,6 +40,10 @@ fn press(app: &mut App, raw: &rust_ssh::keymap::RawKey) {
     app.handle_key(raw.clone());
 }
 
+fn send_mouse(app: &mut App, event: MouseEvent) {
+    app.handle_app_event(AppEvent::Terminal(crossterm::event::Event::Mouse(event)));
+}
+
 fn add_connected_terminal(app: &mut App, id: &str, host: &str) -> UnboundedReceiver<SshCommand> {
     let config = ConnectionConfig::new(id, id, host, 22, "root", AuthType::Key);
     let mut tab = TerminalTab::new(id, config, 24, 80);
@@ -628,12 +632,15 @@ fn help_scroll_keys_and_paste_routing() {
 
     // Right-click in the terminal pastes system clipboard.
     clipboard.set_text("from-clipboard\r\n");
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Right),
-        column: 30,
-        row: 3,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: 30,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert_eq!(
         rx.try_recv().unwrap(),
         SshCommand::Input(b"from-clipboard".to_vec())
@@ -642,12 +649,15 @@ fn help_scroll_keys_and_paste_routing() {
 
     // Clipboard read failure maps to status messages without sending bytes.
     clipboard.set_read_outcome(Some(ReadOutcome::Unsupported));
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Right),
-        column: 30,
-        row: 3,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: 30,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert_eq!(app.status().text, "Clipboard unsupported");
     assert!(rx.try_recv().is_err());
 }
@@ -669,27 +679,59 @@ fn mouse_drag_selection_copies_only_active_tab_text() {
     }
     // Terminal inner area starts at (30, 3): sidebar 28 + divider 1 + border 1,
     // toolbar 1 + tab bar 1 + border 1.
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: 30,
-        row: 3,
-        modifiers: KeyModifiers::NONE,
-    });
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Drag(MouseButton::Left),
-        column: 34,
-        row: 3,
-        modifiers: KeyModifiers::NONE,
-    });
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Up(MouseButton::Left),
-        column: 34,
-        row: 3,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 30,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: 34,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: 34,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert_eq!(clipboard.text(), "hello");
     assert_eq!(app.status().text, "Copied to clipboard");
     assert_eq!(app.focus(), FocusZone::Terminal);
+}
+
+#[test]
+fn terminal_event_entry_routes_paste_and_resize() {
+    let (mut app, mut rx, _clipboard) = terminal_app_one();
+
+    app.handle_app_event(AppEvent::Terminal(crossterm::event::Event::Paste(
+        "ls\r\n".to_string(),
+    )));
+    assert_eq!(rx.try_recv().unwrap(), SshCommand::Input(b"ls".to_vec()));
+
+    app.handle_app_event(AppEvent::Terminal(crossterm::event::Event::Resize(82, 26)));
+    let (expected_cols, expected_rows) = App::terminal_grid_size((82, 26), app.sidebar_width());
+    let tab = app.tabs().get("t1").unwrap().as_terminal().unwrap();
+    assert_eq!(tab.term.cols(), expected_cols);
+    assert_eq!(tab.term.rows(), expected_rows);
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        SshCommand::Resize {
+            cols: u32::from(expected_cols),
+            rows: u32::from(expected_rows),
+        }
+    );
 }
 
 #[test]
@@ -701,12 +743,15 @@ fn mouse_toolbar_and_divider_work() {
     app.render(area, &mut buf);
 
     // Click the "new" toolbar button.
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: 3,
-        row: 0,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 3,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert!(app.form().is_some());
     // Click the Cancel button in the form: find via rendering and button rects
     // are internal; pressing Escape covers closing, so use key here.
@@ -715,26 +760,37 @@ fn mouse_toolbar_and_divider_work() {
 
     // Drag the divider to widen the sidebar.
     let before = app.sidebar_width();
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: before,
-        row: 5,
-        modifiers: KeyModifiers::NONE,
-    });
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Drag(MouseButton::Left),
-        column: before + 6,
-        row: 5,
-        modifiers: KeyModifiers::NONE,
-    });
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Up(MouseButton::Left),
-        column: before + 6,
-        row: 5,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: before,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: before + 6,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: before + 6,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert!(app.sidebar_width() > before);
     assert!(app.sidebar_width() <= 48);
+    // Drag width is relative to the press position (no +1 column offset).
+    assert_eq!(app.sidebar_width(), before + 6);
 
     // Divider width is clamped on tiny terminals.
     app.on_resize(20, 10);
@@ -851,7 +907,7 @@ fn mouse_sidebar_click_selects_and_double_click_connects() {
         modifiers: KeyModifiers::NONE,
     };
     // Single click on the second connection selects it.
-    app.handle_mouse(click(4));
+    send_mouse(&mut app, click(4));
     assert_eq!(app.selected_connection_index(), 1);
     assert_eq!(app.focus(), FocusZone::Sidebar);
     assert!(app.take_effects().is_empty());
@@ -860,9 +916,9 @@ fn mouse_sidebar_click_selects_and_double_click_connects() {
     app.render(area, &mut buf);
     // Use two quick clicks on the first item to avoid the single click above
     // being treated as the first half of a double click.
-    app.handle_mouse(click(2));
+    send_mouse(&mut app, click(2));
     assert_eq!(app.selected_connection_index(), 0);
-    app.handle_mouse(click(2));
+    send_mouse(&mut app, click(2));
     assert_eq!(app.tabs().len(), 1);
     let effects = app.take_effects();
     assert!(matches!(
@@ -894,7 +950,7 @@ fn mouse_tab_single_click_switches_and_double_click_closes() {
         row: 1,
         modifiers: KeyModifiers::NONE,
     };
-    app.handle_mouse(click_tab2());
+    send_mouse(&mut app, click_tab2());
     assert_eq!(app.tabs().active_id(), Some("t2"));
     assert_eq!(app.focus(), FocusZone::Terminal);
     assert!(app.take_effects().is_empty());
@@ -905,8 +961,8 @@ fn mouse_tab_single_click_switches_and_double_click_closes() {
     let _rx2 = add_connected_terminal(&mut app, "t2", "b.example.com");
     app.tabs_mut().set_active("t1");
     app.render(area, &mut buf);
-    app.handle_mouse(click_tab2());
-    app.handle_mouse(click_tab2());
+    send_mouse(&mut app, click_tab2());
+    send_mouse(&mut app, click_tab2());
     assert_eq!(app.tabs().ids(), vec!["t1"]);
     assert_eq!(app.tabs().active_id(), Some("t1"));
     let effects = app.take_effects();
@@ -938,7 +994,7 @@ fn mouse_terminal_wheel_scrolls_local_history() {
         row: 3,
         modifiers: KeyModifiers::NONE,
     };
-    app.handle_mouse(wheel(MouseEventKind::ScrollUp));
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollUp));
     let offset = app
         .tabs()
         .get("t1")
@@ -948,7 +1004,7 @@ fn mouse_terminal_wheel_scrolls_local_history() {
         .term
         .scrollback_offset();
     assert!(offset > 0);
-    app.handle_mouse(wheel(MouseEventKind::ScrollDown));
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollDown));
     assert!(
         app.tabs()
             .get("t1")
@@ -964,7 +1020,7 @@ fn mouse_terminal_wheel_scrolls_local_history() {
 #[test]
 fn mouse_sftp_panel_double_click_enters_directory_and_right_click_pastes_command() {
     let clipboard = Arc::new(FakeClipboard::with_text("refresh"));
-    let mut app = App::for_test(vec![], clipboard);
+    let mut app = App::for_test(vec![], clipboard.clone());
     let local = tempfile::tempdir().unwrap();
     app.set_home_dir(local.path());
     add_sftp_tab(&mut app, "s1", "/remote", Some("/home/me"));
@@ -991,12 +1047,12 @@ fn mouse_sftp_panel_double_click_enters_directory_and_right_click_pastes_command
         row: 5,
         modifiers: KeyModifiers::NONE,
     };
-    app.handle_mouse(click_local());
+    send_mouse(&mut app, click_local());
     assert_eq!(
         sftp_mut(&mut app, "s1").state.active_side,
         rust_ssh::sftp::types::PanelSide::Local
     );
-    app.handle_mouse(click_local());
+    send_mouse(&mut app, click_local());
     let effects = app.take_effects();
     let expected = local.path().join("docs").to_string_lossy().to_string();
     assert!(matches!(
@@ -1005,17 +1061,59 @@ fn mouse_sftp_panel_double_click_enters_directory_and_right_click_pastes_command
     ));
     assert!(app.status().text.starts_with("Entering "));
 
-    // Enter command mode, then right-click anywhere in the SFTP panels to
-    // paste clipboard text into the command buffer.
+    // Right-click outside command mode does nothing.
+    let reads_before = clipboard.reads.load(std::sync::atomic::Ordering::SeqCst);
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: 40,
+            row: 28,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(
+        clipboard.reads.load(std::sync::atomic::Ordering::SeqCst),
+        reads_before
+    );
+    assert!(sftp_mut(&mut app, "s1").state.cmd_buffer.is_empty());
+
+    // Enter command mode, then right-click anywhere in the SFTP tab
+    // (panels, header, or command line) pastes into the command buffer.
     press(&mut app, &plain(":"));
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Right),
-        column: 70,
-        row: 5,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: 70,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert_eq!(sftp_mut(&mut app, "s1").state.cmd_buffer, "refresh");
     assert_eq!(app.status().text, "Pasted to SFTP");
+
+    for (column, row) in [(40, 28), (35, 2)] {
+        {
+            let state = &mut sftp_mut(&mut app, "s1").state;
+            state.cmd_buffer.clear();
+            state.cmd_cursor = 0;
+        }
+        send_mouse(
+            &mut app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Right),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+        assert_eq!(
+            sftp_mut(&mut app, "s1").state.cmd_buffer,
+            "refresh",
+            "right-click at ({column}, {row})"
+        );
+    }
 }
 
 #[test]
@@ -1052,7 +1150,7 @@ fn mouse_form_eye_reveals_while_held_and_field_click_places_caret() {
         row: password_y,
         modifiers: KeyModifiers::NONE,
     };
-    app.handle_mouse(eye);
+    send_mouse(&mut app, eye);
     assert!(app.form().unwrap().reveal_password);
     let mut revealed_buf = ratatui::buffer::Buffer::empty(screen);
     app.render(screen, &mut revealed_buf);
@@ -1065,26 +1163,412 @@ fn mouse_form_eye_reveals_while_held_and_field_click_places_caret() {
         })
         .collect();
     assert!(revealed.contains("pw"), "{revealed}");
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Up(MouseButton::Left),
-        column: eye_x,
-        row: password_y,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: eye_x,
+            row: password_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     assert!(!app.form().unwrap().reveal_password);
 
     // Click the Name field: focus moves there, no select-all anchor is set.
     let field_x = popup.x + 1 + 12 + 1;
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(MouseButton::Left),
-        column: field_x + 2,
-        row: popup.y + 1,
-        modifiers: KeyModifiers::NONE,
-    });
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: field_x + 2,
+            row: popup.y + 1,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
     let form = app.form().unwrap();
     assert_eq!(form.focus, rust_ssh::ui::connection_form::FormFocus::Name);
-    assert_eq!(form.name_input.cursor, 2);
+    // The text area starts at rect.x + 1, so clicking the cell containing
+    // 'b' places the caret between 'a' and 'b' (offset 1).
+    assert_eq!(form.name_input.cursor, 1);
     assert_eq!(form.name_input.anchor, None);
+}
+
+#[test]
+fn mouse_form_drag_selection_maps_cjk_and_scrolled_columns() {
+    let clipboard = FakeClipboard::arc();
+    let mut app = App::for_test(vec![], clipboard);
+    press(&mut app, &plain("a"));
+    {
+        let form = app.form_mut().unwrap();
+        form.name_input = rust_ssh::ui::connection_form::TextInput::new("abcdef");
+    }
+    let screen = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let mut buf = ratatui::buffer::Buffer::empty(screen);
+    app.render(screen, &mut buf);
+    let popup = rust_ssh::ui::connection_form::form_popup_rect(screen, true);
+    let field_x = popup.x + 14;
+    let name_y = popup.y + 1;
+
+    // Drag from cell for index 1 to cell for index 4 selects "bcd".
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: field_x + 2,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: field_x + 5,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: field_x + 5,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    {
+        let form = app.form().unwrap();
+        assert_eq!(form.name_input.cursor, 4);
+        assert_eq!(form.name_input.selection(), Some((1, 4)));
+    }
+    press(&mut app, &plain("x"));
+    assert_eq!(app.form().unwrap().name_input.text(), "axef");
+
+    // CJK wide characters: second cell of a wide char maps after it.
+    {
+        let form = app.form_mut().unwrap();
+        form.name_input = rust_ssh::ui::connection_form::TextInput::new("a中文b");
+    }
+    app.render(screen, &mut buf);
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: field_x + 2,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: field_x + 5,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: field_x + 5,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(app.form().unwrap().name_input.selection(), Some((1, 3)));
+
+    // Horizontally scrolled long text: clicking the first visible cell maps to
+    // the scrolled viewport start, not to index 0.
+    let long: String = (0..70).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
+    {
+        let form = app.form_mut().unwrap();
+        form.name_input = rust_ssh::ui::connection_form::TextInput::new(&long);
+        form.focus_field_mouse(
+            rust_ssh::ui::connection_form::FormFocus::Name,
+            Some(long.len()),
+        );
+    }
+    app.render(screen, &mut buf);
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: field_x + 1,
+            row: name_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    let form = app.form().unwrap();
+    assert_eq!(form.name_input.cursor, 16);
+    assert_eq!(form.name_input.anchor, None);
+}
+
+#[test]
+fn mouse_form_auth_row_toggles_and_right_click_only_pastes_in_fields() {
+    let clipboard = Arc::new(FakeClipboard::with_text("pasted"));
+    let mut app = App::for_test(vec![], clipboard.clone());
+    press(&mut app, &plain("a"));
+    {
+        let form = app.form_mut().unwrap();
+        form.name_input = rust_ssh::ui::connection_form::TextInput::new("abc");
+    }
+    let screen = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let mut buf = ratatui::buffer::Buffer::empty(screen);
+    app.render(screen, &mut buf);
+    let popup = rust_ssh::ui::connection_form::form_popup_rect(screen, true);
+    let field_x = popup.x + 14;
+    let auth_y = popup.y + 1 + 4;
+
+    // Clicking blank space inside the Auth row toggles auth type.
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: field_x + 30,
+            row: auth_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(app.form().unwrap().state.auth_type, AuthType::Password);
+    assert_eq!(
+        app.form().unwrap().focus,
+        rust_ssh::ui::connection_form::FormFocus::Auth
+    );
+
+    // Right-click on the Auth row or popup border must not read the clipboard.
+    app.render(screen, &mut buf);
+    let popup = rust_ssh::ui::connection_form::form_popup_rect(screen, false);
+    let field_x = popup.x + 14;
+    let auth_y = popup.y + 1 + 4;
+    for (column, row) in [(field_x + 30, auth_y), (popup.x, popup.y)] {
+        send_mouse(
+            &mut app,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Right),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+    }
+    assert_eq!(clipboard.reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // Right-click inside the Name field focuses/pastes at the clicked offset.
+    app.render(screen, &mut buf);
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: field_x + 2,
+            row: popup.y + 1,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(clipboard.reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let form = app.form().unwrap();
+    assert_eq!(form.focus, rust_ssh::ui::connection_form::FormFocus::Name);
+    assert_eq!(form.name_input.text(), "apastedbc");
+    assert_eq!(app.status().text, "Pasted to form");
+}
+
+#[test]
+fn mouse_form_password_field_drag_selects_and_replaces() {
+    let clipboard = FakeClipboard::arc();
+    let mut app = App::for_test(vec![], clipboard);
+    press(&mut app, &plain("a"));
+    {
+        let form = app.form_mut().unwrap();
+        form.set_auth_type(AuthType::Password);
+        form.focus_field_keyboard(rust_ssh::ui::connection_form::FormFocus::Password);
+        for ch in "secret".chars() {
+            form.handle_unmatched_key(&rust_ssh::keymap::normalize_key(&raw_key(
+                &ch.to_string(),
+                &ch.to_string(),
+                false,
+                false,
+                false,
+            )));
+        }
+        form.focus_field_keyboard(rust_ssh::ui::connection_form::FormFocus::Name);
+    }
+    let screen = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let mut buf = ratatui::buffer::Buffer::empty(screen);
+    app.render(screen, &mut buf);
+    let popup = rust_ssh::ui::connection_form::form_popup_rect(screen, false);
+    let field_x = popup.x + 14;
+    let password_y = popup.y + 1 + 5;
+
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: field_x + 2,
+            row: password_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: field_x + 5,
+            row: password_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: field_x + 5,
+            row: password_y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    {
+        let form = app.form().unwrap();
+        assert_eq!(
+            form.focus,
+            rust_ssh::ui::connection_form::FormFocus::Password
+        );
+        assert_eq!(form.password_edit.selection(), Some((1, 4)));
+    }
+    app.render(screen, &mut buf);
+    assert_eq!(
+        buf.cell((field_x + 2, password_y)).unwrap().bg,
+        rust_ssh::ui::theme::SELECTION
+    );
+    press(&mut app, &plain("x"));
+    let form = app.form().unwrap();
+    assert_eq!(form.password_edit.password, "sxet");
+    assert_eq!(form.password_edit.selection(), None);
+}
+
+#[test]
+fn mouse_wheel_scrolls_sidebar_without_moving_selection() {
+    let conns: Vec<ConnectionConfig> = (0..20)
+        .map(|i| conn(&format!("c{i}"), &format!("Conn{i}")))
+        .collect();
+    let mut app = App::for_test(conns, FakeClipboard::arc());
+    let area = ratatui::layout::Rect::new(0, 0, 100, 12);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    app.on_resize(100, 12);
+    app.render(area, &mut buf);
+    assert_eq!(app.sidebar_scroll_offset(), 0);
+    let wheel = |kind| MouseEvent {
+        kind,
+        column: 5,
+        row: 4,
+        modifiers: KeyModifiers::NONE,
+    };
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollDown));
+    assert_eq!(app.sidebar_scroll_offset(), 1);
+    assert_eq!(app.selected_connection_index(), 0);
+    app.render(area, &mut buf);
+    assert_eq!(app.sidebar_scroll_offset(), 1);
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollDown));
+    assert_eq!(app.sidebar_scroll_offset(), 2);
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollUp));
+    assert_eq!(app.sidebar_scroll_offset(), 1);
+
+    // Selection changes still scroll the viewport as needed.
+    for _ in 0..5 {
+        press(&mut app, &plain("down"));
+    }
+    assert_eq!(app.selected_connection_index(), 5);
+    assert_eq!(app.sidebar_scroll_offset(), 2);
+}
+
+#[test]
+fn mouse_wheel_scrolls_sftp_panels_without_moving_selection() {
+    let clipboard = FakeClipboard::arc();
+    let mut app = App::for_test(vec![], clipboard);
+    let local = tempfile::tempdir().unwrap();
+    app.set_home_dir(local.path());
+    add_sftp_tab(&mut app, "s1", "/remote", Some("/home/me"));
+    let _ = app.take_effects();
+    {
+        let state = &mut sftp_mut(&mut app, "s1").state;
+        state.remote.items = (0..50)
+            .map(|i| rust_ssh::sftp::types::FileItem::file(format!("file-{i:03}.txt"), i))
+            .collect();
+        state.remote.selected_index = 0;
+        state.remote.scroll_offset = 0;
+    }
+    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    app.on_resize(100, 30);
+    app.render(area, &mut buf);
+    let wheel = |kind| MouseEvent {
+        kind,
+        column: 75,
+        row: 8,
+        modifiers: KeyModifiers::NONE,
+    };
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollDown));
+    assert_eq!(sftp_mut(&mut app, "s1").state.remote.scroll_offset, 3);
+    assert_eq!(sftp_mut(&mut app, "s1").state.remote.selected_index, 0);
+    app.render(area, &mut buf);
+    assert_eq!(sftp_mut(&mut app, "s1").state.remote.scroll_offset, 3);
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollDown));
+    assert_eq!(sftp_mut(&mut app, "s1").state.remote.scroll_offset, 6);
+    send_mouse(&mut app, wheel(MouseEventKind::ScrollUp));
+    assert_eq!(sftp_mut(&mut app, "s1").state.remote.scroll_offset, 3);
+}
+
+#[test]
+fn mouse_disconnected_terminal_warns_and_skips_selection() {
+    let clipboard = Arc::new(FakeClipboard::with_text("clip"));
+    let mut app = App::for_test(vec![], clipboard.clone());
+    let config = ConnectionConfig::new("t1", "t1", "example.com", 22, "root", AuthType::Key);
+    let mut tab = TerminalTab::new("t1", config, 24, 80);
+    tab.state = SshConnectionState::Disconnected;
+    app.tabs_mut().add(Tab::Terminal(tab));
+    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    app.on_resize(100, 30);
+    app.render(area, &mut buf);
+
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Drag(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        send_mouse(
+            &mut app,
+            MouseEvent {
+                kind,
+                column: 30,
+                row: 3,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+    }
+    assert_eq!(app.focus(), FocusZone::Terminal);
+    assert!(app
+        .tabs()
+        .get("t1")
+        .unwrap()
+        .as_terminal()
+        .unwrap()
+        .selection
+        .is_none());
+
+    send_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: 30,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(app.status().text, "Not connected");
+    assert_eq!(app.status().kind, rust_ssh::types::StatusKind::Warning);
+    assert_eq!(clipboard.reads.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
 #[test]

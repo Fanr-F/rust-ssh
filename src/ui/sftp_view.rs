@@ -49,8 +49,13 @@ fn draw_panel(
     }
 
     let panel = state.panel_mut(side);
+    let resized = panel.viewport_height != inner.height;
     panel.viewport_height = inner.height;
-    panel.ensure_visible();
+    if resized {
+        panel.ensure_visible();
+    } else {
+        panel.clamp_scroll();
+    }
     let width = usize::from(inner.width);
     let start = panel.scroll_offset;
     let end = (start + usize::from(inner.height)).min(panel.items.len());

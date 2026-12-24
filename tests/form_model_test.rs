@@ -197,6 +197,7 @@ fn password_field_first_character_replaces_existing_value() {
         PasswordEdit {
             password: "x".to_string(),
             cursor: 1,
+            anchor: None,
             replace_on_type: false,
         }
     );
@@ -258,6 +259,7 @@ fn password_field_accepts_space_key() {
     let edit = PasswordEdit {
         password: "ab".to_string(),
         cursor: 2,
+        anchor: None,
         replace_on_type: false,
     };
     let next = press(&edit, "space", Some(" "));
@@ -316,6 +318,7 @@ fn password_field_handles_unicode_and_clamps_stale_cursors() {
     let stale = PasswordEdit {
         password: "ab".to_string(),
         cursor: 99,
+        anchor: None,
         replace_on_type: false,
     };
     let next = press(&stale, "x", Some("x"));

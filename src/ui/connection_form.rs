@@ -105,6 +105,10 @@ impl FormFocus {
         matches!(self, FormFocus::Password | FormFocus::Passphrase)
     }
 
+    pub fn is_editable_input(self) -> bool {
+        self.is_text_input() || self.is_secret()
+    }
+
     pub fn is_text_input(self) -> bool {
         matches!(
             self,
@@ -433,6 +437,119 @@ impl FormModal {
         }
     }
 
+    /// Character index under a mouse click in an editable field. The field
+    /// rect includes the one-cell left inset used by the input box; text is
+    /// rendered from `rect.x + 1` and may be horizontally scrolled.
+    pub fn text_offset_at_column(
+        &self,
+        focus: FormFocus,
+        rect: Rect,
+        column: u16,
+    ) -> Option<usize> {
+        let width = usize::from(rect.width.saturating_sub(1));
+        if width == 0 {
+            return None;
+        }
+        let local = usize::from(column.saturating_sub(rect.x.saturating_add(1)));
+        match focus {
+            FormFocus::Name
+            | FormFocus::Host
+            | FormFocus::Port
+            | FormFocus::Username
+            | FormFocus::KeyPath => {
+                let input = match focus {
+                    FormFocus::Name => &self.name_input,
+                    FormFocus::Host => &self.host_input,
+                    FormFocus::Port => &self.port_input,
+                    FormFocus::Username => &self.username_input,
+                    FormFocus::KeyPath => &self.key_path_input,
+                    _ => unreachable!(),
+                };
+                Some(text_index_at_column(
+                    &input.chars,
+                    input.cursor,
+                    width,
+                    local,
+                ))
+            }
+            FormFocus::Password => {
+                let chars = secret_chars(&self.password_edit, self.reveal_password);
+                Some(text_index_at_column(
+                    &chars,
+                    self.password_edit.safe_cursor(),
+                    width,
+                    local,
+                ))
+            }
+            FormFocus::Passphrase => {
+                let chars = secret_chars(&self.passphrase_edit, false);
+                Some(text_index_at_column(
+                    &chars,
+                    self.passphrase_edit.safe_cursor(),
+                    width,
+                    local,
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// Update a mouse drag selection for an editable field.
+    pub fn select_text_mouse(&mut self, focus: FormFocus, anchor: usize, cursor: usize) {
+        match focus {
+            FormFocus::Name
+            | FormFocus::Host
+            | FormFocus::Port
+            | FormFocus::Username
+            | FormFocus::KeyPath => {
+                if let Some(input) = self.input_mut(focus) {
+                    let len = input.len();
+                    input.anchor = Some(anchor.min(len));
+                    input.cursor = cursor.min(len);
+                }
+            }
+            FormFocus::Password => {
+                self.password_edit.set_mouse_selection(anchor, cursor);
+            }
+            FormFocus::Passphrase => {
+                self.passphrase_edit.set_mouse_selection(anchor, cursor);
+            }
+            _ => {}
+        }
+    }
+
+    /// Clear a collapsed mouse selection after release.
+    pub fn finish_mouse_selection(&mut self, focus: FormFocus) {
+        match focus {
+            FormFocus::Password => {
+                if self.password_edit.selection().is_none() {
+                    self.password_edit.clear_selection();
+                }
+            }
+            FormFocus::Passphrase => {
+                if self.passphrase_edit.selection().is_none() {
+                    self.passphrase_edit.clear_selection();
+                }
+            }
+            _ => {
+                if let Some(input) = self
+                    .input_mut(focus)
+                    .filter(|input| input.selection().is_none())
+                {
+                    input.clear_selection();
+                }
+            }
+        }
+    }
+
+    pub fn toggle_auth_type(&mut self) {
+        let next = match self.state.auth_type {
+            AuthType::Key => AuthType::Password,
+            AuthType::Password => AuthType::Key,
+        };
+        self.set_auth_type(next);
+    }
+
     pub fn move_focus(&mut self, forward: bool) {
         let auth = self.auth();
         let has_existing = self.is_editing();
@@ -614,6 +731,71 @@ fn draw_input_box(buf: &mut Buffer, rect: Rect, focused: bool) {
     }
 }
 
+fn char_display_width(ch: char) -> usize {
+    unicode_width::UnicodeWidthChar::width(ch)
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// First character shown when a single-line field of `width` cells keeps the
+/// cursor visible. Wide characters count as two cells.
+fn visible_text_start(chars: &[char], cursor: usize, width: usize) -> usize {
+    if width == 0 || chars.is_empty() {
+        return 0;
+    }
+    let cursor = cursor.min(chars.len());
+    let cursor_width = if cursor < chars.len() {
+        char_display_width(chars[cursor]).min(width)
+    } else {
+        1
+    };
+    let mut used = cursor_width;
+    let mut start = cursor;
+    while start > 0 {
+        let w = char_display_width(chars[start - 1]);
+        if used + w > width {
+            break;
+        }
+        used += w;
+        start -= 1;
+    }
+    start
+}
+
+/// Character index under `col` (0-based cell inside the text area), using the
+/// same horizontal viewport as rendering.
+fn text_index_at_column(chars: &[char], cursor: usize, width: usize, col: usize) -> usize {
+    if chars.is_empty() || width == 0 {
+        return 0;
+    }
+    let start = visible_text_start(chars, cursor, width);
+    let mut x = 0usize;
+    for (index, ch) in chars.iter().enumerate().skip(start) {
+        if x >= width {
+            return index;
+        }
+        let w = char_display_width(*ch);
+        let next = x + w;
+        if col < next {
+            return if col < x + w.div_ceil(2) {
+                index
+            } else {
+                index + 1
+            };
+        }
+        x = next;
+    }
+    chars.len()
+}
+
+fn secret_chars(edit: &PasswordEdit, reveal: bool) -> Vec<char> {
+    if reveal {
+        edit.password.chars().collect()
+    } else {
+        edit.password.chars().map(|_| '\u{2022}').collect()
+    }
+}
+
 fn draw_text_content(
     buf: &mut Buffer,
     rect: Rect,
@@ -633,11 +815,7 @@ fn draw_text_content(
     };
     let width = usize::from(rect.width);
     let cursor = cursor.min(chars.len());
-    let start = if cursor >= width && width > 0 {
-        cursor + 1 - width
-    } else {
-        0
-    };
+    let start = visible_text_start(chars, cursor, width);
     let mut col = 0usize;
     let mut index = start;
     while col < width && index < chars.len() {
@@ -658,10 +836,11 @@ fn draw_text_content(
         } else {
             Style::default().fg(theme::TEXT).bg(bg)
         };
-        buf.set_stringn(rect.x + col as u16, rect.y, ch.to_string(), 1, style);
-        let w = unicode_width::UnicodeWidthChar::width(ch)
-            .unwrap_or(1)
-            .max(1);
+        let w = char_display_width(ch);
+        if col + w > width {
+            break;
+        }
+        buf.set_stringn(rect.x + col as u16, rect.y, ch.to_string(), w, style);
         col += w;
         index += 1;
     }
@@ -682,14 +861,18 @@ fn draw_secret_content(
     reveal: bool,
     focused: bool,
 ) {
-    let chars: Vec<char> = if reveal {
-        edit.password.chars().collect()
-    } else {
-        edit.password.chars().map(|_| '•').collect()
-    };
+    let chars = secret_chars(edit, reveal);
     let cursor = edit.safe_cursor();
     let highlight_all = focused && edit.replace_on_type && !chars.is_empty();
-    draw_text_content(buf, rect, &chars, cursor, None, focused, highlight_all);
+    draw_text_content(
+        buf,
+        rect,
+        &chars,
+        cursor,
+        edit.selection(),
+        focused,
+        highlight_all,
+    );
 }
 
 /// Draw the connection form modal. Returns hit rectangles for mouse handling.

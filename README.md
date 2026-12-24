@@ -41,6 +41,14 @@ continue to work.
 - **Terminal lifecycle**: raw mode, alternate screen, mouse capture and
   bracketed paste are restored on normal exit, errors and panics.
 
+## Screenshots
+
+| Terminal session | SFTP dual-panel |
+|:---:|:---:|
+| [![Terminal session](docs/screenshots/terminal.png)](docs/screenshots/terminal.png) | [![SFTP dual-panel](docs/screenshots/sftp.png)](docs/screenshots/sftp.png) |
+| **Connection form** | **Help popup** |
+| [![Connection form](docs/screenshots/connection-form.png)](docs/screenshots/connection-form.png) | [![Help popup](docs/screenshots/help.png)](docs/screenshots/help.png) |
+
 ## Usage
 
 ```powershell

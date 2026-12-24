@@ -28,6 +28,14 @@ Windows 凭据管理器中的密码/口令可直接沿用。
   超过 2 MiB 轮转保留 `.1`，可选 I/O 预览脱敏。
 - **终端恢复**：正常退出、错误与 panic 均恢复 raw mode、备用屏、鼠标捕获与光标。
 
+## 界面预览
+
+| 终端会话 | SFTP 双栏 |
+|:---:|:---:|
+| [![终端会话](docs/screenshots/terminal.png)](docs/screenshots/terminal.png) | [![SFTP 双栏](docs/screenshots/sftp.png)](docs/screenshots/sftp.png) |
+| **连接表单** | **帮助弹窗** |
+| [![连接表单](docs/screenshots/connection-form.png)](docs/screenshots/connection-form.png) | [![帮助弹窗](docs/screenshots/help.png)](docs/screenshots/help.png) |
+
 ## 使用
 
 ```powershell

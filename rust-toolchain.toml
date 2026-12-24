@@ -1,0 +1,6 @@
+[toolchain]
+# The development environment ships the GNU toolchain (MSVC link.exe is not
+# installed and aws-lc-rs/CMake are not available). All crates compile with the
+# GNU target; Windows APIs are still the native Credential Manager.
+channel = "stable-x86_64-pc-windows-gnu"
+components = ["rustfmt", "clippy"]

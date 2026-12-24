@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="rust-ssh">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a3054"/>
+      <stop offset="0.55" stop-color="#1c1e2c"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d95e8" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#343c63" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="key" gradientUnits="userSpaceOnUse" x1="110" y1="250" x2="920" y2="760">
+      <stop offset="0" stop-color="#7aa2f7"/>
+      <stop offset="0.55" stop-color="#7dcfff"/>
+      <stop offset="1" stop-color="#86e1fc"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="220" fill="url(#bg)"/>
+  <rect x="10" y="10" width="1004" height="1004" rx="210" fill="none" stroke="url(#edge)" stroke-width="20"/>
+
+  <g fill="url(#key)">
+    <rect x="104" y="248" width="480" height="480" rx="128"/>
+    <rect x="560" y="440" width="360" height="112" rx="56"/>
+    <rect x="690" y="512" width="80" height="178" rx="26"/>
+    <rect x="806" y="512" width="80" height="120" rx="26"/>
+  </g>
+
+  <g fill="none" stroke="#16161e" stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="236,394 376,492 236,590"/>
+    <line x1="416" y1="598" x2="512" y2="598"/>
+  </g>
+</svg>

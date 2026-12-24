@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="rust-ssh-icon-title rust-ssh-icon-desc">
+  <title id="rust-ssh-icon-title">rust-ssh</title>
+  <desc id="rust-ssh-icon-desc">A terminal prompt inside the bow of a key, with a green connected indicator, on a dark rounded tile.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#232842"/>
+      <stop offset="0.55" stop-color="#1a1b26"/>
+      <stop offset="1" stop-color="#16161e"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7aa2f7" stop-opacity="0.24"/>
+      <stop offset="0.6" stop-color="#7aa2f7" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#7aa2f7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6a84d8" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#2a3150" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="key" gradientUnits="userSpaceOnUse" x1="140" y1="292" x2="890" y2="730">
+      <stop offset="0" stop-color="#7aa2f7"/>
+      <stop offset="0.55" stop-color="#7dcfff"/>
+      <stop offset="1" stop-color="#86e1fc"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tile -->
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <ellipse cx="500" cy="505" rx="470" ry="380" fill="url(#aura)"/>
+  <rect x="7" y="7" width="1010" height="1010" rx="226" fill="none" stroke="url(#edge)" stroke-width="10"/>
+
+  <!-- key halo -->
+  <g fill="#7aa2f7" opacity="0.10" transform="translate(512 512) scale(1.09) translate(-512 -512)">
+    <rect x="140" y="292" width="440" height="440" rx="120"/>
+    <rect x="560" y="464" width="338" height="96" rx="48"/>
+    <rect x="682" y="520" width="68" height="152" rx="22"/>
+    <rect x="784" y="520" width="68" height="104" rx="22"/>
+  </g>
+  <g fill="#7aa2f7" opacity="0.06" transform="translate(512 512) scale(1.18) translate(-512 -512)">
+    <rect x="140" y="292" width="440" height="440" rx="120"/>
+    <rect x="560" y="464" width="338" height="96" rx="48"/>
+    <rect x="682" y="520" width="68" height="152" rx="22"/>
+    <rect x="784" y="520" width="68" height="104" rx="22"/>
+  </g>
+
+  <!-- key: terminal-window bow, shaft and teeth -->
+  <g fill="url(#key)">
+    <rect x="140" y="292" width="440" height="440" rx="120"/>
+    <rect x="560" y="464" width="338" height="96" rx="48"/>
+    <rect x="682" y="520" width="68" height="152" rx="22"/>
+    <rect x="784" y="520" width="68" height="104" rx="22"/>
+  </g>
+  <rect x="152" y="304" width="416" height="416" rx="110" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="6"/>
+
+  <!-- prompt glyph -->
+  <g fill="none" stroke="#16161e" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="262,424 386,512 262,600"/>
+    <line x1="414" y1="606" x2="496" y2="606"/>
+  </g>
+
+  <!-- connected indicator -->
+  <circle cx="586" cy="288" r="62" fill="#16161e"/>
+  <circle cx="586" cy="288" r="44" fill="#9ece6a"/>
+  <circle cx="572" cy="274" r="14" fill="#ffffff" fill-opacity="0.35"/>
+</svg>

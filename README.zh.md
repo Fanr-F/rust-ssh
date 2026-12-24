@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.svg" width="120" height="120" alt="rust-ssh 图标">
+</p>
+
 # rust-ssh
 
 用 Rust 重写的单文件、键盘驱动的 TUI SSH/SFTP 客户端，行为对齐原 Bun/TypeScript 项目
@@ -84,6 +88,8 @@ cargo build --release
 - `rust-toolchain.toml` 固定 `stable-x86_64-pc-windows-gnu`（纯 Rust `ring` 后端，无需
   CMake/NASM；GNU 工具链无需 Visual Studio `link.exe`）。如已安装 MSVC 构建工具可改用默认
   stable；非 Windows 平台请移除/调整该文件。
+- Windows 构建通过 `build.rs`（`winresource`）把 `assets/icon.ico` 与文件版本信息嵌入
+  `rust-ssh.exe`；GNU 工具链需要 `windres` 与 `ar` 在 `PATH` 中。非 Windows 构建会跳过资源步骤。
 - `cargo run --bin gen-docs` 重新生成本 README 与 `README.md` 的快捷键章节。
 - `cargo test --test keyring_compat_test -- --ignored` 会访问真实 Windows 凭据管理器并与
   `Bun.secrets` 交叉验证（测试结束会清理自己创建的条目）。

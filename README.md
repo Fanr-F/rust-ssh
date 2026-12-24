@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.svg" width="120" height="120" alt="rust-ssh icon">
+</p>
+
 # rust-ssh
 
 A single-binary, keyboard-driven TUI SSH/SFTP client written in Rust. It is a
@@ -114,6 +118,9 @@ cargo build --release
   Visual Studio `link.exe` requirement). On a machine with MSVC Build Tools you
   may switch the channel to the default stable toolchain; on non-Windows
   platforms remove/adjust that file.
+- The Windows build embeds `assets/icon.ico` and file version metadata into
+  `rust-ssh.exe` via `build.rs` (`winresource`); the GNU toolchain needs
+  `windres` and `ar` on `PATH`. Non-Windows builds skip the resource step.
 - `cargo run --bin gen-docs` updates the shortcut sections in both READMEs.
 - `cargo test --test keyring_compat_test -- --ignored` exercises the real
   Windows Credential Manager and cross-checks entries with `Bun.secrets` (it
